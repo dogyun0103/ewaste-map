@@ -18,9 +18,10 @@ button,select,.btn{font:inherit;border:1px solid var(--line);border-radius:10px;
 .grid button[aria-pressed=true],.primary{background:var(--main);color:var(--on);border-color:var(--main)}
 #guide{border-left:4px solid var(--main);padding:4px 14px;margin:16px 0}
 #map{height:280px;border-radius:10px;margin:12px 0}
-li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;list-style:none}
+li{cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;list-style:none}
 ul#list{padding:0}
 a{color:var(--main)}
+.info{background:var(--card);color:var(--ink);border:2px solid var(--main);border-radius:10px;padding:8px 12px;width:max-content;max-width:240px;font-size:14px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -85,17 +86,46 @@ function distance(a, b) { // km
   return 12742 * Math.asin(Math.sqrt(h));
 }
 
+let info = null, opened = null;
+function hideInfo() {
+  if (info) info.setMap(null);
+  info = opened = null;
+}
+function showInfo(p) {
+  hideInfo();
+  const box = document.createElement("div");
+  box.className = "info";
+  box.innerHTML = `<b>${p.dong} 주민센터</b><br>${p.addr}<br>${p.tel}`;
+  box.onclick = hideInfo;
+  info = new kakao.maps.CustomOverlay({map, content: box, clickable: true, zIndex: 10, yAnchor: 1.35,
+    position: new kakao.maps.LatLng(p.lat, p.lng)});
+  opened = p.dong;
+}
+function toggleInfo(p) {
+  opened === p.dong ? hideInfo() : showInfo(p);
+}
+$("list").onclick = e => {
+  const li = e.target.closest("li");
+  if (!li || e.target.closest("a") || !map) return;
+  const p = PLACES.find(x => x.dong === li.dataset.dong);
+  if (!p.lat) return;
+  if (opened === p.dong) return hideInfo();
+  $("map").scrollIntoView({behavior: "smooth", block: "center"});
+  map.setCenter(new kakao.maps.LatLng(p.lat, p.lng));
+  showInfo(p);
+};
+
 function render() {
   const rows = PLACES.filter(p => !$("dong").value || p.dong === $("dong").value)
     .map(p => ({...p, km: me && p.lat ? distance(me, p) : null}))
     .sort((a,b) => (a.km ?? 1e9) - (b.km ?? 1e9));
-  $("list").innerHTML = rows.map(p => `<li><b>${p.dong} 주민센터</b>
+  $("list").innerHTML = rows.map(p => `<li data-dong="${p.dong}"><b>${p.dong} 주민센터</b>
     ${p.km === null ? "" : ` (직선거리 ${p.km.toFixed(1)}km)`}<br>${p.addr}<br>
     <a href="tel:${p.tel}">${p.tel}</a> | <a target="_blank" rel="noopener"
     href="https://map.kakao.com/link/search/${encodeURIComponent(p.addr)}">카카오맵에서 보기</a></li>`).join("");
 }
 
-$("dong").onchange = render;
+$("dong").onchange = () => { hideInfo(); render(); };
 $("locate").onclick = () => {
   if (!navigator.geolocation) { $("status").textContent = "위치 기능이 없어요. 동네를 선택해 주세요."; return; }
   $("status").textContent = "위치를 확인하는 중이에요.";
@@ -119,11 +149,13 @@ if (KAKAO_KEY) {
   s.onload = () => kakao.maps.load(() => {
     $("map").hidden = false;
     map = new kakao.maps.Map($("map"), {center: new kakao.maps.LatLng(37.5509, 126.8495), level: 7});
+    kakao.maps.event.addListener(map, "click", hideInfo);
     const geo = new kakao.maps.services.Geocoder();
     PLACES.forEach(p => geo.addressSearch(p.addr, (res, status) => {
       if (status !== kakao.maps.services.Status.OK) return;
       p.lat = +res[0].y; p.lng = +res[0].x;
-      new kakao.maps.Marker({map, title: p.dong+" 주민센터", position: new kakao.maps.LatLng(p.lat, p.lng)});
+      const marker = new kakao.maps.Marker({map, title: p.dong+" 주민센터", position: new kakao.maps.LatLng(p.lat, p.lng)});
+      kakao.maps.event.addListener(marker, "click", () => toggleInfo(p));
       render();
     }));
   });
